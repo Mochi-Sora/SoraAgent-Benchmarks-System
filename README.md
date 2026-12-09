@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/Mochi-Sora/SoraAgent-Benchmarks"><img src="https://img.shields.io/badge/live%20score-86.3%2F100-6f42c1" alt="Live score 86.3/100"></a>
-  <a href="https://github.com/Mochi-Sora/SoraAgent"><img src="https://img.shields.io/badge/SoraAgent-0.4.0-1f6feb" alt="SoraAgent 0.4.0"></a>
+  <a href="https://github.com/Mochi-Sora/SoraAgent"><img src="https://img.shields.io/badge/benchmarked-0.4.0-1f6feb" alt="Benchmarked SoraAgent 0.4.0"></a>
   <a href="https://github.com/Mochi-Sora/SoraAgent-Benchmarks/blob/main/SoraAgent-live-scoreboard.md"><img src="https://img.shields.io/badge/edge%20checks-54%2F54-2ea44f" alt="54 of 54 edge checks"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-2ea44f" alt="MIT license"></a>
 </p>
@@ -23,6 +23,9 @@
 A reproducible benchmark harness for [SoraAgent](https://github.com/Mochi-Sora/SoraAgent),
 with a portable answer-quality suite for other agent harnesses. It runs nine
 suites (eleven scored families) covering what the project cares about:
+
+The published results in this repository were measured against SoraAgent 0.4.0.
+Run the harness against a newer release to refresh them.
 
 | Family | What the benchmark answers |
 | --- | --- |
