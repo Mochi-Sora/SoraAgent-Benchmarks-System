@@ -10,6 +10,7 @@ from typing import Any, Dict, Optional
 
 from sora_agent.approval import AutoApprovalGate
 from sora_agent.identity import IdentityConfig, IdentityStore
+from sora_agent.memory.backup import BackupManager
 
 
 class FixedClock:
@@ -81,7 +82,7 @@ def auto_approval() -> AutoApprovalGate:
     return AutoApprovalGate()
 
 
-class NoopBackup:
+class NoopBackup(BackupManager):
     """Backup stand-in so dream benchmarks need no zstd binary or database."""
 
     def __init__(self) -> None:

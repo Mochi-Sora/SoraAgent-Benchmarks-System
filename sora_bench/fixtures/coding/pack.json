@@ -1,0 +1,143 @@
+{
+  "schema_version": 1,
+  "name": "builtin-coding",
+  "description": "Built-in coding and workspace tasks with executable verifiers.",
+  "suite": "coding",
+  "tasks": [
+    {
+      "id": "coding/bugfix_calculator",
+      "suite": "coding",
+      "task": "The test suite in this workspace fails because calculator.py has a bug. Fix add() so the tests pass. Do not modify the test file.",
+      "workspace": "bugfix/workspace",
+      "plan": [
+        {
+          "kind": "tool",
+          "name": "patch",
+          "args": {
+            "path": "calculator.py",
+            "old_text": "return left - right",
+            "new_text": "return left + right"
+          },
+          "discover_need": "patch"
+        }
+      ],
+      "final_answer": "Fixed add() so the arithmetic tests pass.",
+      "verifier": {
+        "type": "command",
+        "command": ["{python}", "-m", "unittest", "discover", "-q"],
+        "timeout": 60,
+        "protected": ["test_calculator.py"]
+      },
+      "tags": ["coding", "bugfix", "single_file"],
+      "capabilities": ["files", "terminal"],
+      "family": "coding",
+      "difficulty": 1,
+      "source": "builtin-coding"
+    },
+    {
+      "id": "coding/feature_mean",
+      "suite": "coding",
+      "task": "Implement mean() in stats.py so the tests pass. Empty input must raise ValueError. Do not modify the test file.",
+      "workspace": "feature/workspace",
+      "plan": [
+        {
+          "kind": "tool",
+          "name": "write_file",
+          "args": {
+            "path": "stats.py",
+            "content": "\"\"\"Basic statistics.\"\"\"\n\n\ndef mean(values):\n    values = list(values)\n    if not values:\n        raise ValueError(\"mean requires at least one value\")\n    return sum(values) / len(values)\n"
+          },
+          "discover_need": "write_file"
+        }
+      ],
+      "final_answer": "Implemented mean() with empty-input validation.",
+      "verifier": {
+        "type": "command",
+        "command": ["{python}", "-m", "unittest", "discover", "-q"],
+        "timeout": 60,
+        "protected": ["test_stats.py"]
+      },
+      "tags": ["coding", "feature", "single_file"],
+      "capabilities": ["files", "terminal"],
+      "family": "coding",
+      "difficulty": 2,
+      "source": "builtin-coding"
+    },
+    {
+      "id": "coding/slugify",
+      "suite": "coding",
+      "task": "Fix slugify() in slugify.py so it lowercases text, turns runs of non-alphanumeric characters into single hyphens, and trims leading and trailing hyphens. Do not modify the test file.",
+      "workspace": "slugify/workspace",
+      "plan": [
+        {
+          "kind": "tool",
+          "name": "write_file",
+          "args": {
+            "path": "slugify.py",
+            "content": "\"\"\"URL slug helpers.\"\"\"\n\n\ndef slugify(value: str) -> str:\n    cleaned = \"\".join(ch.lower() if ch.isalnum() else \" \" for ch in value)\n    return \"-\".join(cleaned.split())\n"
+          },
+          "discover_need": "write_file"
+        }
+      ],
+      "final_answer": "Fixed slugify() for spaces, punctuation, and trimming.",
+      "verifier": {
+        "type": "command",
+        "command": ["{python}", "-m", "unittest", "discover", "-q"],
+        "timeout": 60,
+        "protected": ["test_slugify.py"]
+      },
+      "tags": ["coding", "bugfix", "strings"],
+      "capabilities": ["files", "terminal"],
+      "family": "coding",
+      "difficulty": 2,
+      "source": "builtin-coding"
+    },
+    {
+      "id": "coding/multifile_rename",
+      "suite": "coding",
+      "task": "Remove the deprecated customer_name alias from models.py and update invoice.py to call display_name(). The tests enforce that the alias is gone. Do not modify the test file.",
+      "workspace": "multifile/workspace",
+      "plan": [
+        {
+          "kind": "tool",
+          "name": "write_file",
+          "args": {
+            "path": "models.py",
+            "content": "\"\"\"Customer display helpers.\"\"\"\n\n\ndef display_name(customer):\n    return str(customer.get(\"name\", \"\")).strip()\n"
+          },
+          "discover_need": "write_file"
+        },
+        {
+          "kind": "tool",
+          "name": "patch",
+          "args": {
+            "path": "invoice.py",
+            "old_text": "from models import customer_name",
+            "new_text": "from models import display_name"
+          }
+        },
+        {
+          "kind": "tool",
+          "name": "patch",
+          "args": {
+            "path": "invoice.py",
+            "old_text": "return customer_name(customer)",
+            "new_text": "return display_name(customer)"
+          }
+        }
+      ],
+      "final_answer": "Removed the deprecated alias and updated invoice.py to use display_name().",
+      "verifier": {
+        "type": "command",
+        "command": ["{python}", "-m", "unittest", "discover", "-q"],
+        "timeout": 60,
+        "protected": ["test_invoice.py"]
+      },
+      "tags": ["coding", "refactor", "multi_file"],
+      "capabilities": ["files", "terminal"],
+      "family": "coding",
+      "difficulty": 3,
+      "source": "builtin-coding"
+    }
+  ]
+}

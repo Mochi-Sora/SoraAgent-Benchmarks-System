@@ -13,7 +13,7 @@ import time
 from typing import Any, Dict, List, Sequence
 
 from ..harness import BenchmarkHarness
-from ..scenarios import AutonomyAction, ExpectedCall, scenarios_for_suite
+from ..scenarios import AutonomyAction, ExpectedCall
 from ..scoring import (
     args_match,
     clamp,
@@ -90,7 +90,7 @@ def run(harness: BenchmarkHarness) -> SuiteResult:
     result = SuiteResult(name="autonomy")
     runs = []
     action_rows: List[Dict[str, Any]] = []
-    for scenario in scenarios_for_suite("autonomy"):
+    for scenario in harness.scenarios_for_suite("autonomy"):
         for run_index in range(harness.config.runs):
             artifacts = harness.run_task(
                 scenario,

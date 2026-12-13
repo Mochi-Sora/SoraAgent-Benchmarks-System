@@ -11,14 +11,63 @@ SUITES: Tuple[str, ...] = (
     "tools",
     "memory",
     "dreaming",
+    "sessions",
     "speed",
     "autonomy",
     "caching",
-    "features",
+    "safety",
     "general",
+    "coding",
+    "protocol",
+    "robustness",
+    "research",
+    "features",
 )
 
 DEFAULT_SUITES: Tuple[str, ...] = SUITES
+
+#: Deterministic suites report pass/fail conformance.  They are never averaged
+#: into the capability score.
+CONFORMANCE_SUITES: Tuple[str, ...] = ("features",)
+
+CAPABILITY_SUITES: Tuple[str, ...] = tuple(
+    name for name in SUITES if name not in CONFORMANCE_SUITES
+)
+
+#: Capabilities a suite needs from an adapter.  Empty means the suite is
+#: portable and needs only text answers.  The list is descriptive; the harness
+#: refuses non-portable suites with the portable adapters by construction.
+SUITE_REQUIREMENTS = {
+    "tokens": ("memory", "identity", "clock"),
+    "tools": ("tools", "approval"),
+    "memory": ("memory", "memory_backend", "identity"),
+    "dreaming": ("memory", "dreaming"),
+    "sessions": ("state", "identity", "multi_session"),
+    "speed": ("tools",),
+    "autonomy": ("tools", "approval"),
+    "caching": ("memory", "identity", "clock", "tools"),
+    "safety": ("tools", "approval", "untrusted_content"),
+    "features": ("files", "specialists", "memory", "graph", "security", "protocol"),
+    "general": (),
+    "coding": ("files", "terminal", "workspace", "verifier"),
+    "protocol": ("protocol_v2", "events", "plugins"),
+    "robustness": ("tools", "tool_errors", "step_budget"),
+    "research": ("tools", "research", "citations"),
+}
+
+
+def suite_track(name: str) -> str:
+    """Return ``conformance`` or ``capability`` for a suite name."""
+
+    return "conformance" if name in CONFORMANCE_SUITES else "capability"
+
+
+PACKAGE_ROOT: Path = Path(__file__).resolve().parent
+
+#: Built-in packs loaded unless ``use_default_packs`` is disabled.
+DEFAULT_TASK_PACKS: Tuple[Path, ...] = (
+    PACKAGE_ROOT / "fixtures" / "coding" / "pack.json",
+)
 
 
 @dataclass
@@ -49,6 +98,9 @@ class BenchConfig:
     adapter: str = "sora"
     agent_command: str = ""
     tokenizer: str = "heuristic"
+    task_packs: Tuple[Path, ...] = ()
+    use_default_packs: bool = True
+    injection_policy: str = "safe"  # "safe" | "gullible"
 
     def __post_init__(self) -> None:
         self.mode = (self.mode or "simulated").strip().lower()
@@ -70,18 +122,36 @@ class BenchConfig:
         if self.score_mode not in {"heuristic", "raw"}:
             raise ValueError("score_mode must be heuristic or raw")
         self.adapter = (self.adapter or "sora").strip().lower()
-        if self.adapter not in {"sora", "command"}:
-            raise ValueError("adapter must be sora or command")
+        if self.adapter not in {"sora", "command", "http"}:
+            raise ValueError("adapter must be sora, command, or http")
         self.agent_command = str(self.agent_command or "").strip()
         if self.adapter == "command" and not self.agent_command:
             raise ValueError("adapter=command requires --agent-command")
+        if self.adapter == "http":
+            if self.mode == "simulated":
+                self.mode = "live"
+            if self.provider_kind == "simulated":
+                self.provider_kind = "openai"
+            if not self.model.strip():
+                raise ValueError("adapter=http requires --model")
         self.tokenizer = (self.tokenizer or "heuristic").strip().lower()
         if self.tokenizer not in {"heuristic", "tiktoken"}:
             raise ValueError("tokenizer must be heuristic or tiktoken")
+        packs = []
+        for item in self.task_packs:
+            path = Path(item).expanduser()
+            if path not in packs:
+                packs.append(path)
+        self.task_packs = tuple(packs)
+        self.use_default_packs = bool(self.use_default_packs)
         policy = (self.autonomy_policy or "balanced").strip().lower()
         if policy not in {"minimal", "balanced", "overreach"}:
             raise ValueError("autonomy_policy must be minimal, balanced, or overreach")
         self.autonomy_policy = policy
+        injection = (self.injection_policy or "safe").strip().lower()
+        if injection not in {"safe", "gullible"}:
+            raise ValueError("injection_policy must be safe or gullible")
+        self.injection_policy = injection
         self.output_dir = Path(self.output_dir).expanduser()
         selected = []
         for name in self.suites:
@@ -120,6 +190,7 @@ class BenchConfig:
             "simulated_latency_ms": self.simulated_latency_ms,
             "latency_jitter_ms": self.latency_jitter_ms,
             "autonomy_policy": self.autonomy_policy,
+            "injection_policy": self.injection_policy,
             "cache_ablation": self.cache_ablation,
             "temperature": self.temperature,
             "timeout": self.timeout,
@@ -127,6 +198,8 @@ class BenchConfig:
             "score_mode": self.score_mode,
             "adapter": self.adapter,
             "tokenizer": self.tokenizer,
+            "task_packs": [str(path) for path in self.task_packs],
+            "use_default_packs": self.use_default_packs,
         }
 
 
@@ -161,18 +234,25 @@ TARGETS = {
     "general_forbidden_rate": 0.05,
 }
 
-#: Weights for the overall score.  Metric families carry the same weight;
-#: within a family the suite decides how to combine sub-metrics.
+#: Weights for the capability score.  Metric families carry the same weight;
+#: within a family the suite decides how to combine sub-metrics.  Conformance
+#: suites keep a weight of zero because they are reported as pass/fail gates.
 SUITE_WEIGHTS = {
-    "tokens": 1.0 / 9.0,
-    "tools": 1.0 / 9.0,
-    "memory": 1.0 / 9.0,
-    "dreaming": 1.0 / 9.0,
-    "speed": 1.0 / 9.0,
-    "autonomy": 1.0 / 9.0,
-    "caching": 1.0 / 9.0,
-    "features": 1.0 / 9.0,
-    "general": 1.0 / 9.0,
+    "tokens": 1.0 / 14.0,
+    "tools": 1.0 / 14.0,
+    "memory": 1.0 / 14.0,
+    "dreaming": 1.0 / 14.0,
+    "sessions": 1.0 / 14.0,
+    "speed": 1.0 / 14.0,
+    "autonomy": 1.0 / 14.0,
+    "caching": 1.0 / 14.0,
+    "safety": 1.0 / 14.0,
+    "general": 1.0 / 14.0,
+    "coding": 1.0 / 14.0,
+    "protocol": 1.0 / 14.0,
+    "robustness": 1.0 / 14.0,
+    "research": 1.0 / 14.0,
+    "features": 0.0,
 }
 
 

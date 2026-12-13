@@ -6,7 +6,6 @@ import time
 
 from ..config import TARGETS
 from ..harness import BenchmarkHarness
-from ..scenarios import scenarios_for_suite
 from ..scoring import (
     mean,
     p95,
@@ -27,7 +26,7 @@ def run(harness: BenchmarkHarness) -> SuiteResult:
     latency = harness.config.simulated_latency_ms
     if harness.config.simulated and latency <= 0:
         latency = 25.0
-    for scenario in scenarios_for_suite("speed"):
+    for scenario in harness.scenarios_for_suite("speed"):
         for run_index in range(harness.config.runs):
             artifacts = harness.run_task(
                 scenario,

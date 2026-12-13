@@ -20,7 +20,6 @@ from typing import Any, Dict, List
 from ..config import TARGETS
 from ..harness import BenchmarkHarness
 from ..protocol import aggregate_run_cache
-from ..scenarios import scenarios_for_suite
 from ..scoring import (
     mean,
     score_higher_is_better,
@@ -41,7 +40,7 @@ _VARIANTS = [
 def run(harness: BenchmarkHarness) -> SuiteResult:
     started = time.perf_counter()
     result = SuiteResult(name="caching")
-    scenarios = scenarios_for_suite("caching")
+    scenarios = harness.scenarios_for_suite("caching")
     simulate_ablation = bool(harness.config.simulated and harness.config.cache_ablation)
     variants = _VARIANTS if simulate_ablation else [("full", {})]
     repetitions = max(2, harness.config.runs) if simulate_ablation else harness.config.runs

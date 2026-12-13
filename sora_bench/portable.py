@@ -1,23 +1,49 @@
 """Standalone portable benchmark path.
 
 This module intentionally imports no SoraAgent package. It lets the general suite
-score another agent through the JSON command contract even when SoraAgent is not
-installed in the same Python environment.
+score another agent through the JSON command contract or an OpenAI-compatible
+HTTP endpoint even when SoraAgent is not installed in the same Python
+environment.
 """
 
 from __future__ import annotations
 
-from .adapters import CommandAdapter
+from .adapters import build_external_adapter
 from .config import BenchConfig
 from .general_score import score_general_runs
 from .scenarios import scenarios_for_suite
+from .taskpacks import TaskPackError, load_task_packs
 from .types import RunRecord, SuiteResult
 
 
 def run_external_general(config: BenchConfig) -> SuiteResult:
-    adapter = CommandAdapter(config.agent_command, timeout=config.timeout)
+    adapter = build_external_adapter(config)
+    adapter_name = config.adapter
+    scenarios = scenarios_for_suite("general")
+    seen = {scenario.id for scenario in scenarios}
+    for pack in load_task_packs(config.task_packs):
+        for scenario in pack.tasks:
+            if scenario.workspace or scenario.verifier_spec.type != "none":
+                raise TaskPackError(
+                    "workspace/verifier tasks require the built-in adapter; {!r} cannot "
+                    "run through the {} adapter".format(scenario.id, adapter_name)
+                )
+            if scenario.suite != "general":
+                raise TaskPackError(
+                    "{} adapter supports general task packs only; {!r} targets {!r}".format(
+                        adapter_name, scenario.id, scenario.suite
+                    )
+                )
+            if scenario.id in seen:
+                raise TaskPackError(
+                    "task pack scenario {!r} collides with a built-in scenario".format(
+                        scenario.id
+                    )
+                )
+            seen.add(scenario.id)
+            scenarios.append(scenario)
     runs = []
-    for scenario in scenarios_for_suite("general"):
+    for scenario in scenarios:
         for run_index in range(config.runs):
             external = adapter.run(scenario)
             answer = external.answer
@@ -92,7 +118,9 @@ def run_external_general(config: BenchConfig) -> SuiteResult:
                     },
                     tags=list(scenario.tags),
                     metadata={
-                        "adapter": "command",
+                        "adapter": str(
+                            external.metadata.get("adapter", adapter_name)
+                        ),
                         "external": external.metadata,
                         "memory": "off",
                         "identity": False,

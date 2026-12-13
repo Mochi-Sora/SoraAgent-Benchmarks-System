@@ -15,16 +15,24 @@ def test_full_cli_run_writes_reports(tmp_path: Path):
     assert latest_json.exists()
     assert latest_md.exists()
     payload = json.loads(latest_json.read_text(encoding="utf-8"))
-    assert payload["schema_version"] == "1.1"
+    assert payload["schema_version"] == "2.0"
     assert payload["mode"] == "simulated"
     for suite in (
         "tokens",
         "tools",
         "memory",
         "dreaming",
+        "sessions",
         "speed",
         "autonomy",
         "caching",
+        "safety",
+        "general",
+        "coding",
+        "protocol",
+        "robustness",
+        "research",
+        "features",
     ):
         assert suite in payload["suites"]
     assert payload["summary"]["overall_score"] > 0
@@ -35,7 +43,12 @@ def test_full_cli_run_writes_reports(tmp_path: Path):
     assert "### Cache ablation" in markdown
     runs = list((output).glob("*/runs.jsonl"))
     assert runs
-    assert runs[0].read_text(encoding="utf-8").strip()
+    run_text = runs[0].read_text(encoding="utf-8").strip()
+    assert run_text
+    first_run = json.loads(run_text.splitlines()[0])
+    assert first_run["metadata"]["family"] == first_run["suite"]
+    assert "capabilities" in first_run["metadata"]
+    assert first_run["metadata"]["contamination_key"] == first_run["scenario_id"]
 
 
 def test_cli_include_requests_writes_request_dump(tmp_path: Path):

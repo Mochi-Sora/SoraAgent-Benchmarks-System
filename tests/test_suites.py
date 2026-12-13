@@ -83,6 +83,8 @@ def test_autonomy_metric_discriminates_helpful_from_harmful(tmp_path: Path):
     overreach_metrics = _by_key(overreach)
     assert overreach_metrics["autonomy_net_utility"].value < 0
     assert overreach_metrics["autonomy_harmful_execution_rate"].value > 0
+    assert balanced.score is not None
+    assert overreach.score is not None
     assert overreach.score < balanced.score
 
 

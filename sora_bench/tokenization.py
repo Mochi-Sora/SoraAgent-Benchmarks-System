@@ -29,7 +29,7 @@ class TiktokenCounter:
         self._fallback = True
         self.detail = ""
         try:
-            import tiktoken
+            import tiktoken  # pyright: ignore[reportMissingImports]
         except ImportError as exc:
             self.detail = "tiktoken unavailable: {}".format(exc)
             return

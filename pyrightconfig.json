@@ -1,0 +1,7 @@
+{
+  "include": ["sora_bench", "tests", "run_benchmark.py", "live_tasks.py"],
+  "exclude": ["**/__pycache__", "results", "sora_bench/fixtures"],
+  "extraPaths": ["../SoraAgent"],
+  "pythonVersion": "3.11",
+  "typeCheckingMode": "standard"
+}

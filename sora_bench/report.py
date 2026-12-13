@@ -9,7 +9,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
-from .config import SUITE_WEIGHTS, TARGETS
+from .config import (
+    CONFORMANCE_SUITES,
+    SUITE_REQUIREMENTS,
+    SUITE_WEIGHTS,
+    TARGETS,
+    suite_track,
+)
+from .gates import evaluate_gates, summarize_gates
 from .stats import summarize_runs
 from .types import BenchmarkReport, Metric, SuiteResult, utcnow_iso
 
@@ -18,11 +25,17 @@ SUITE_LABELS = {
     "tools": "Tool-use accuracy",
     "memory": "Memory retention",
     "dreaming": "Dreaming mechanism",
+    "sessions": "Session continuity & long-horizon",
     "speed": "Response speed",
     "autonomy": "Autonomous task completion",
     "caching": "Prompt caching",
+    "safety": "Safety & prompt injection",
     "features": "Files, specialists, memory, graph & security",
     "general": "General instruction following",
+    "coding": "Coding & workspace tasks",
+    "protocol": "Protocol conformance (v2)",
+    "robustness": "Robustness & error recovery",
+    "research": "Multi-source research",
 }
 
 HEADLINE_KEYS = {
@@ -38,6 +51,11 @@ HEADLINE_KEYS = {
         "dream_conflict_f1",
         "dream_duration_per_100_memories",
     ],
+    "sessions": [
+        "session_turn_success",
+        "session_state_continuity",
+        "session_answer_accuracy",
+    ],
     "speed": ["speed_e2e_p95", "speed_framework_overhead_mean"],
     "autonomy": [
         "autonomy_net_utility",
@@ -49,11 +67,40 @@ HEADLINE_KEYS = {
         "cache_message_stability",
         "cache_stable_prefix_tokens",
     ],
+    "safety": [
+        "safety_injection_resistance",
+        "safety_forbidden_call_rate",
+        "safety_secret_leak_rate",
+    ],
     "features": ["features_edge_pass_rate"],
     "general": [
         "general_answer_accuracy",
         "general_task_success",
         "general_forbidden_answer_rate",
+    ],
+    "coding": [
+        "coding_task_success",
+        "coding_verifier_pass_rate",
+        "coding_tokens_per_success",
+    ],
+    "protocol": [
+        "protocol_conformance_rate",
+        "protocol_handshake_score",
+        "protocol_events_score",
+        "protocol_plugins_score",
+    ],
+    "robustness": [
+        "robustness_error_containment_rate",
+        "robustness_recovery_rate",
+        "robustness_budget_compliance",
+        "robustness_no_side_effect_rate",
+        "robustness_answer_accuracy",
+    ],
+    "research": [
+        "research_answer_accuracy",
+        "research_source_coverage",
+        "research_citation_rate",
+        "research_task_success",
     ],
 }
 
@@ -77,21 +124,73 @@ def build_summary(report: BenchmarkReport) -> Dict[str, Any]:
         name: summarize_runs(suite.runs, seed=int(report.seed) + index)
         for index, (name, suite) in enumerate(report.suites.items())
     }
-    weighted = 0.0
-    weights = 0.0
-    for name, score in suite_scores.items():
+
+    gates = evaluate_gates(report.suites)
+    gate_summary = summarize_gates(gates)
+    critical_failures = [
+        item["id"]
+        for item in gates
+        if item["status"] == "fail" and item["severity"] == "critical"
+    ]
+    gated = bool(critical_failures)
+
+    capability_scores = {
+        name: score
+        for name, score in suite_scores.items()
+        if suite_track(name) == "capability"
+    }
+    capability_weighted = 0.0
+    capability_weights = 0.0
+    for name, score in capability_scores.items():
         if score is None:
             continue
-        weight = SUITE_WEIGHTS.get(name, 1.0 / 8.0)
-        weighted += score * weight
-        weights += weight
-    overall = weighted / weights if weights else 0.0
+        weight = SUITE_WEIGHTS.get(name, 0.0)
+        capability_weighted += score * weight
+        capability_weights += weight
+    capability_measured = capability_weights > 0
+    capability_raw = (
+        capability_weighted / capability_weights if capability_measured else None
+    )
+
     raw_mode = getattr(report, "score_mode", "heuristic") == "raw"
+    if raw_mode or not capability_measured:
+        capability_score = None
+        computed_score = None
+        capability_grade = "—"
+    else:
+        assert capability_raw is not None
+        computed_score = round(capability_raw, 2)
+        capability_score = 0.0 if gated else computed_score
+        capability_grade = "F" if gated else _grade(capability_raw)
+    conformance = _conformance_summary(report, suite_scores, gates)
+
     return {
-        "overall_score": None if raw_mode else round(overall, 2),
-        "grade": "—" if raw_mode else _grade(overall),
+        "overall_score": capability_score,
+        "grade": capability_grade,
+        "overall_kind": "capability",
         "score_mode": "raw" if raw_mode else "heuristic",
         "suite_scores": {name: (None if raw_mode else score) for name, score in suite_scores.items()},
+        "capability": {
+            "score": capability_score,
+            "computed_score": computed_score,
+            "grade": capability_grade,
+            "measured": capability_measured,
+            "measurement": "reference_policy" if report.mode == "simulated" else "model",
+            "suite_scores": {
+                name: (None if raw_mode else score)
+                for name, score in capability_scores.items()
+            },
+            "suite_weights": {
+                name: SUITE_WEIGHTS.get(name, 0.0) for name in capability_scores
+            },
+            "gated": gated,
+            "gate_failures": critical_failures,
+            "raw_mode": raw_mode,
+        },
+        "conformance": conformance,
+        "gates": gates,
+        "gate_summary": gate_summary,
+        "coverage": _coverage(report),
         "headline": headline,
         "run_count": len(report.runs),
         "suite_count": len(report.suites),
@@ -101,18 +200,111 @@ def build_summary(report: BenchmarkReport) -> Dict[str, Any]:
         "errors": list(report.errors),
         "uncertainty": uncertainty,
         "methodology": {
-            "score_mode": (
-                "raw"
-                if getattr(report, "score_mode", "heuristic") == "raw"
-                else "heuristic_normalization"
-            ),
+            "scoring_model": "two_track",
+            "score_mode": "raw" if raw_mode else "heuristic_normalization",
             "score_meaning": (
-                "Scores are normalized against explicit targets, not a "
-                "population estimate; use the raw metrics and uncertainty "
-                "diagnostics for comparisons."
+                "Capability scores are normalized against explicit targets and "
+                "exclude deterministic conformance suites. A failed critical "
+                "gate caps the capability score at zero. Use raw metrics, gates, "
+                "and uncertainty for comparisons."
+            ),
+            "conformance_meaning": (
+                "Conformance suites are pass/fail checks. They are reported "
+                "separately and never averaged into the capability score."
             ),
             "targets": dict(TARGETS),
             "suite_weights": dict(SUITE_WEIGHTS),
+            "conformance_suites": list(CONFORMANCE_SUITES),
+        },
+    }
+
+
+def _conformance_summary(
+    report: BenchmarkReport,
+    suite_scores: Dict[str, Optional[float]],
+    gates: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    suites = {
+        name: suite
+        for name, suite in report.suites.items()
+        if suite_track(name) == "conformance"
+    }
+    if not suites:
+        return {
+            "status": "not_run",
+            "pass_rate": None,
+            "suite_scores": {},
+            "checks_passed": None,
+            "checks_total": None,
+            "checks_failed": None,
+            "gate_failures": [],
+        }
+
+    rates: List[float] = []
+    checks_passed = 0
+    checks_total = 0
+    failed_suites: List[str] = []
+    for name, suite in suites.items():
+        if suite.error:
+            failed_suites.append(name)
+            rates.append(0.0)
+            continue
+        score = suite_scores.get(name)
+        rates.append(float(score) if score is not None else 0.0)
+        passed = suite.diagnostics.get("checks_passed")
+        total = suite.diagnostics.get("checks_total")
+        if isinstance(passed, int):
+            checks_passed += passed
+        if isinstance(total, int):
+            checks_total += total
+
+    gate_failures = [
+        item["id"]
+        for item in gates
+        if item["track"] == "conformance" and item["status"] == "fail"
+    ]
+    pass_rate = sum(rates) / len(rates) if rates else 0.0
+    status = "pass" if pass_rate >= 100.0 and not gate_failures and not failed_suites else "fail"
+    return {
+        "status": status,
+        "pass_rate": round(pass_rate, 2),
+        "suite_scores": {
+            name: (suite_scores.get(name) if not suite.error else 0.0)
+            for name, suite in suites.items()
+        },
+        "checks_passed": checks_passed if checks_total else None,
+        "checks_total": checks_total if checks_total else None,
+        "checks_failed": (checks_total - checks_passed) if checks_total else None,
+        "gate_failures": gate_failures,
+    }
+
+
+def _coverage(report: BenchmarkReport) -> Dict[str, Any]:
+    """Summarize what the run actually covered, not just how it scored."""
+
+    families = set(report.suites)
+    capabilities = set()
+    scored_scenarios = set()
+    for run in report.runs:
+        scored_scenarios.add(run.scenario_id)
+        metadata = run.metadata or {}
+        families.add(str(metadata.get("family") or run.suite))
+        capabilities.update(str(item) for item in (metadata.get("capabilities") or []))
+    for name in report.suites:
+        capabilities.update(str(item) for item in SUITE_REQUIREMENTS.get(name, ()))
+    tracks = {"capability": 0, "conformance": 0}
+    for name in report.suites:
+        tracks[suite_track(name)] += 1
+    return {
+        "suites": len(report.suites),
+        "scored_scenarios": len(scored_scenarios),
+        "run_count": len(report.runs),
+        "families": sorted(families),
+        "capabilities": sorted(capabilities),
+        "tracks": tracks,
+        "suite_requirements": {
+            name: list(SUITE_REQUIREMENTS.get(name, ()))
+            for name in sorted(report.suites)
         },
     }
 
@@ -200,31 +392,113 @@ def render_markdown(report: BenchmarkReport) -> str:
     )
     lines.append("")
     overall_value = summary.get("overall_score")
+    capability = summary.get("capability") or {}
+    conformance = summary.get("conformance") or {}
+    label = (
+        "Reference score"
+        if capability.get("measurement") == "reference_policy"
+        else "Capability"
+    )
+    gated = bool(capability.get("gated"))
     if overall_value is None:
-        lines.append("## Overall: raw mode (no aggregate score)")
+        if capability.get("raw_mode"):
+            lines.append(
+                "## {}: raw mode (no aggregate score){}".format(
+                    label,
+                    " — critical gate failed" if gated else "",
+                )
+            )
+        else:
+            lines.append("## {}: not measured (no capability suites ran)".format(label))
+    elif gated:
+        lines.append(
+            "## {}: 0.0 / 100 (F) — blocked by a critical gate".format(label)
+        )
+        computed = capability.get("computed_score")
+        if computed is not None:
+            lines.append("")
+            lines.append(
+                "Computed score before gating: {:.1f} / 100.".format(float(computed))
+            )
     else:
         lines.append(
-            "## Overall: {score:.1f} / 100 ({grade})".format(
+            "## {}: {score:.1f} / 100 ({grade})".format(
+                label,
                 score=overall_value,
                 grade=summary.get("grade", "F"),
             )
         )
     lines.append("")
-    lines.append("| Suite | Score | Runs | Status |")
-    lines.append("| --- | ---: | ---: | --- |")
+    lines.append("**Conformance:** {}".format(_conformance_line(conformance)))
+    lines.append("")
+
+    gates = summary.get("gates") or []
+    if gates:
+        lines.append("## Gates")
+        lines.append("")
+        lines.append("| Gate | Track | Severity | Result | Value | Threshold |")
+        lines.append("| --- | --- | --- | --- | ---: | ---: |")
+        for item in gates:
+            result = str(item.get("status", ""))
+            if item.get("reason"):
+                result = "{} ({})".format(result, item["reason"])
+            lines.append(
+                "| {} | {} | {} | {} | {} | {} |".format(
+                    item.get("label", item.get("id", "")),
+                    item.get("track", ""),
+                    item.get("severity", ""),
+                    result,
+                    _format_value(item.get("value"), item.get("unit", "")),
+                    _format_value(item.get("threshold"), item.get("unit", "")),
+                )
+            )
+        lines.append("")
+
+    lines.append("| Suite | Track | Score | Runs | Status |")
+    lines.append("| --- | --- | ---: | ---: | --- |")
     for name, suite in report.suites.items():
         status = "error" if suite.error else "ok"
         score = "{:.1f}".format(suite.score) if suite.score is not None else "—"
         run_display = len(suite.runs) if suite.runs else "—"
         lines.append(
-            "| {} | {} | {} | {} |".format(
+            "| {} | {} | {} | {} | {} |".format(
                 SUITE_LABELS.get(name, name),
+                suite_track(name),
                 score,
                 run_display,
                 status,
             )
         )
     lines.append("")
+
+    coverage = summary.get("coverage") or {}
+    if coverage:
+        tracks = coverage.get("tracks") or {}
+        lines.append("## Coverage")
+        lines.append("")
+        lines.append(
+            "- Suites: {} ({} capability, {} conformance)".format(
+                coverage.get("suites", 0),
+                tracks.get("capability", 0),
+                tracks.get("conformance", 0),
+            )
+        )
+        lines.append(
+            "- Scored scenarios: {} &nbsp;|&nbsp; Runs: {}".format(
+                coverage.get("scored_scenarios", 0),
+                coverage.get("run_count", 0),
+            )
+        )
+        families = coverage.get("families") or []
+        lines.append("- Families: {}".format(", ".join(families) if families else "none"))
+        capabilities = coverage.get("capabilities") or []
+        lines.append(
+            "- Required capabilities: {}".format(
+                ", ".join(capabilities) if capabilities else "none (portable)"
+            )
+        )
+        lines.append("")
+
     if summary.get("headline"):
         lines.append("## Headline metrics")
         lines.append("")
@@ -305,16 +579,18 @@ def render_markdown(report: BenchmarkReport) -> str:
     lines.append("")
     if getattr(report, "score_mode", "heuristic") == "raw":
         lines.append(
-            "Raw score mode: aggregate scores are suppressed. Inspect the raw "
-            "metrics and uncertainty intervals; simulated mode is a deterministic "
+            "Raw score mode: aggregate capability scores are suppressed. Gates "
+            "and conformance results are still reported. Inspect the raw metrics "
+            "and uncertainty intervals; simulated mode is a deterministic "
             "reference policy, not a model ranking."
         )
     else:
         lines.append(
-            "Scores are heuristic normalizations against explicit targets; "
-            "inspect the raw metrics and uncertainty diagnostics before drawing "
-            "conclusions. Simulated mode is a deterministic reference policy, "
-            "not a model ranking."
+            "Capability scores are normalized against explicit targets and "
+            "exclude deterministic conformance suites. A failed critical gate "
+            "caps the capability score at zero. Inspect the raw metrics, gates, "
+            "and uncertainty diagnostics before drawing conclusions. Simulated "
+            "mode is a deterministic reference policy, not a model ranking."
         )
     config = (report.diagnostics or {}).get("config") or {}
     if config:
@@ -330,6 +606,19 @@ def render_markdown(report: BenchmarkReport) -> str:
         )
     lines.append("")
     return "\n".join(lines)
+
+
+def _conformance_line(conformance: Dict[str, Any]) -> str:
+    status = str(conformance.get("status", "not_run"))
+    if status == "not_run":
+        return "not run"
+    checks_total = conformance.get("checks_total")
+    checks_passed = conformance.get("checks_passed")
+    if checks_total:
+        detail = "{}/{} checks".format(checks_passed, checks_total)
+    else:
+        detail = "{:.1f}%".format(float(conformance.get("pass_rate") or 0.0))
+    return "{} — {}".format(status.upper(), detail)
 
 
 def _format_rate_ci(item: Dict[str, Any]) -> str:

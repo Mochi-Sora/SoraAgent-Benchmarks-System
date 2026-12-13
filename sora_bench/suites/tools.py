@@ -6,7 +6,6 @@ from typing import Any, Dict
 
 from ..config import TARGETS
 from ..harness import BenchmarkHarness
-from ..scenarios import scenarios_for_suite
 from ..scoring import (
     mean,
     percentile,
@@ -22,7 +21,7 @@ def run(harness: BenchmarkHarness) -> SuiteResult:
     started = __import__("time").perf_counter()
     result = SuiteResult(name="tools")
     runs = []
-    for scenario in scenarios_for_suite("tools"):
+    for scenario in harness.scenarios_for_suite("tools"):
         for run_index in range(harness.config.runs):
             artifacts = harness.run_task(
                 scenario,

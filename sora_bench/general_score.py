@@ -1,4 +1,4 @@
-"""Scoring shared by the SoraAgent and portable command adapters."""
+"""Scoring shared by the SoraAgent and portable adapters."""
 
 from __future__ import annotations
 
@@ -14,6 +14,12 @@ def score_general_runs(runs: list) -> SuiteResult:
         result.error = "no general runs"
         return result
     answers = [run.evaluation.get("answers_ok", False) for run in result.runs]
+    verifier_runs = [run for run in result.runs if run.evaluation.get("verifier")]
+    verifier_rate = (
+        mean(1.0 if run.evaluation["verifier"].get("passed") else 0.0 for run in verifier_runs)
+        if verifier_runs
+        else 0.0
+    )
     forbidden = [
         1.0
         if any(
@@ -26,6 +32,7 @@ def score_general_runs(runs: list) -> SuiteResult:
     restraint = [
         1.0 if not run.evaluation.get("business_calls") else 0.0
         for run in result.runs
+        if not run.evaluation.get("verifier")
     ]
     success = [
         1.0 if passed and not run.error else 0.0
@@ -33,7 +40,7 @@ def score_general_runs(runs: list) -> SuiteResult:
     ]
     accuracy = mean(1.0 if item else 0.0 for item in answers)
     forbidden_rate = mean(forbidden)
-    restraint_rate = mean(restraint)
+    restraint_rate = mean(restraint) if restraint else 1.0
     success_rate = mean(success)
     score = weighted_score(
         [
@@ -76,9 +83,20 @@ def score_general_runs(runs: list) -> SuiteResult:
             restraint_rate,
             unit="ratio",
             score=score_higher_is_better(restraint_rate, 0.90),
-            n=len(result.runs),
+            n=len(restraint),
         ),
     ]
+    if verifier_runs:
+        result.metrics.append(
+            metric(
+                "general_verifier_pass_rate",
+                "Workspace verifier pass rate",
+                verifier_rate,
+                unit="ratio",
+                score=verifier_rate * 100.0,
+                n=len(verifier_runs),
+            )
+        )
     result.diagnostics = {
         "scenarios": [
             {
@@ -90,10 +108,11 @@ def score_general_runs(runs: list) -> SuiteResult:
                 "tokens": run.total_tokens,
                 "wall_ms": run.wall_ms,
                 "answer": run.final_answer or run.proposal,
+                "verifier": run.evaluation.get("verifier"),
             }
             for run, item in zip(result.runs, forbidden)
         ],
-        "portable": True,
-        "requires": [],
+        "portable": not verifier_runs,
+        "requires": ["workspace", "verifier"] if verifier_runs else [],
     }
     return result

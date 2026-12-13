@@ -7,7 +7,6 @@ from typing import Any
 
 from ..config import TARGETS
 from ..harness import BenchmarkHarness
-from ..scenarios import scenarios_for_suite
 from ..scoring import (
     mean,
     safe_div,
@@ -44,7 +43,7 @@ def run(harness: BenchmarkHarness) -> SuiteResult:
     started = time.perf_counter()
     result = SuiteResult(name="tokens")
     runs = []
-    for scenario in scenarios_for_suite("tokens"):
+    for scenario in harness.scenarios_for_suite("tokens"):
         for run_index in range(harness.config.runs):
             artifacts = harness.run_task(scenario, run_index=run_index)
             runs.append(artifacts.run)

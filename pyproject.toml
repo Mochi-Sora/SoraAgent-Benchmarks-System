@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sora-agent-benchmark"
-version = "0.2.0"
+version = "0.12.0"
 description = "Portable, reproducible agent benchmark harness for SoraAgent and other harnesses."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -21,6 +21,9 @@ sora-bench = "sora_bench.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["sora_bench*"]
+
+[tool.setuptools.package-data]
+sora_bench = ["fixtures/coding/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

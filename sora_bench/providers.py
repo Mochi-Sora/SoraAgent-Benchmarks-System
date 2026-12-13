@@ -3,8 +3,9 @@
 There are three layers:
 
 * ``ScriptedProvider`` — deterministic reference policy used in simulated mode.
-  It drives the *real* SoraAgent loop, including lazy discovery, the required
-  memory recall, approvals, and observation feedback.
+  It drives the *real* SoraAgent loop, including lazy discovery, an explicit
+  memory recall when a memory task asks for it, approvals, and observation
+  feedback.
 * ``RecordingProvider`` — wraps any provider and snapshots every request for
   token and prompt-cache accounting.
 * ``CacheAwareOpenAIProvider`` — optional live OpenAI-compatible provider that
@@ -23,7 +24,7 @@ import random
 import re
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, cast
 
 from sora_agent.providers import (
     Message,
@@ -205,15 +206,15 @@ class RecordingProvider:
         full, _message_text, _tool_text = canonical_request(messages, tools)
         prompt_tokens = self.tokenizer.count(full)
         started = time.perf_counter()
-        stream = getattr(self.inner, "stream_turn", None)
+        stream: Any = getattr(self.inner, "stream_turn", None)
         turn: ModelTurn
         if callable(stream):
-            turn = stream(
+            turn = cast(ModelTurn, stream(
                 messages,
                 tools,
                 on_delta,
                 should_stop=should_stop,
-            )
+            ))
         else:
             turn = provider_turn(self.inner, messages, tools)
             if turn.text and (should_stop is None or not should_stop()):
@@ -288,9 +289,9 @@ class RecordingProvider:
 class ScriptedProvider:
     """Follow a plan through the real SoraAgent loop.
 
-    The plan contains business actions only.  Lazy discovery and the required
-    memory recall are handled automatically, exactly as a cooperative model
-    would handle them.
+    The plan contains business actions only.  Lazy discovery is handled
+    automatically.  Memory recall is issued only when the scenario supplies an
+    explicit query, matching SoraAgent 0.5's soft-recall behavior.
     """
 
     def __init__(
@@ -336,20 +337,13 @@ class ScriptedProvider:
         if self._failed:
             return ModelTurn(text=self._failed)
 
-        # Memory is a required first action whenever the tool is visible.
-        if "memory_recall" in visible and not any(
+        # SoraAgent 0.5 made recall a soft tool.  The reference policy only
+        # recalls when the scenario supplies an explicit query (the memory
+        # suite); other tasks must not pay a mandatory recall round-trip.
+        if self.recall_query and "memory_recall" in visible and not any(
             getattr(message, "name", "") == "memory_recall" for message in tool_messages
         ):
             query = self.recall_query
-            if not query:
-                query = next(
-                    (
-                        str(getattr(message, "content", "") or "")
-                        for message in reversed(messages)
-                        if getattr(message, "role", "") == "user"
-                    ),
-                    "task context",
-                )
             call_id = self._next_id()
             self._pending = {
                 "kind": "recall",

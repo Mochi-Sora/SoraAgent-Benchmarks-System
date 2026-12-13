@@ -15,10 +15,12 @@ from sora_agent.agent import Agent
 from sora_agent.memory.config import MemoryConfig
 from sora_agent.memory.daily import DailyStore
 from sora_agent.memory.hook import MemoryHook
+from sora_agent.toolpack import ToolPackConfig, register_core_tools
+from sora_agent.tools import ToolRegistry
 
-from .adapters import CommandAdapter
+from .adapters import build_external_adapter
 from .backend import FakeMemoryBackend
-from .config import BenchConfig
+from .config import DEFAULT_TASK_PACKS, BenchConfig
 from .providers import (
     LatencyProvider,
     RecordingProvider,
@@ -26,6 +28,7 @@ from .providers import (
     build_live_provider,
 )
 from .scenarios import PlanStep, TaskScenario, build_plan
+from .scenarios import scenarios_for_suite as builtin_scenarios_for_suite
 from .scoring import call_signature, match_expected_calls
 from .support import (
     FixedClock,
@@ -34,9 +37,11 @@ from .support import (
     build_identity,
     fixed_clock,
 )
+from .taskpacks import TaskPack, TaskPackError, load_task_packs
 from .tokenization import build_counter
 from .tools import ToolLedger, build_registry
 from .types import RequestRecord, RunRecord
+from .verifiers import run_command_verifier, snapshot_protected
 
 log = logging.getLogger(__name__)
 
@@ -84,12 +89,58 @@ def prepare_process_environment(base: Path) -> None:
     os.environ.setdefault("SORA_SECRETS", str(base / "secrets.env"))
 
 
+def scenario_metadata(scenario: TaskScenario) -> Dict[str, Any]:
+    """Task-pack metadata copied onto every run record."""
+
+    return {
+        "family": scenario.family or scenario.suite,
+        "capabilities": list(scenario.capabilities),
+        "difficulty": int(scenario.difficulty),
+        "verifier": scenario.verifier,
+        "verifier_type": scenario.verifier_spec.type,
+        "workspace": scenario.workspace,
+        "gates": list(scenario.gates),
+        "budget": dict(scenario.budget),
+        "source": scenario.source,
+        "contamination_key": scenario.contamination_key or scenario.id,
+    }
+
+
 class BenchmarkHarness:
     def __init__(self, config: BenchConfig) -> None:
         self.config = config
         self.prepare_dir = Path(tempfile.mkdtemp(prefix="sora-bench-process-"))
         prepare_process_environment(self.prepare_dir)
         self._live_provider: Any = None
+        pack_paths = list(DEFAULT_TASK_PACKS) if config.use_default_packs else []
+        pack_paths.extend(config.task_packs)
+        self.task_packs: List[TaskPack] = load_task_packs(pack_paths)
+        self._pack_scenarios: Dict[str, List[TaskScenario]] = {}
+        for pack in self.task_packs:
+            for scenario in pack.tasks:
+                self._pack_scenarios.setdefault(scenario.suite, []).append(scenario)
+
+    def scenarios_for_suite(self, suite: str) -> List[TaskScenario]:
+        """Built-in scenarios plus any external tasks for this suite."""
+
+        try:
+            builtin = builtin_scenarios_for_suite(suite)
+        except KeyError:
+            builtin = []
+        packed = list(self._pack_scenarios.get(suite, ()))
+        seen = {scenario.id for scenario in builtin}
+        for scenario in packed:
+            if scenario.id in seen:
+                raise TaskPackError(
+                    "task pack scenario {!r} collides with a built-in scenario".format(
+                        scenario.id
+                    )
+                )
+            seen.add(scenario.id)
+        return builtin + packed
+
+    def task_pack_summary(self) -> List[Dict[str, Any]]:
+        return [pack.to_dict() for pack in self.task_packs]
 
     # ------------------------------------------------------------------
     # Provider construction
@@ -160,8 +211,28 @@ class BenchmarkHarness:
     ) -> RunArtifacts:
         tempdir = tempfile.TemporaryDirectory(prefix="sora-bench-run-")
         root = Path(tempdir.name)
+        workspace_source = Path(scenario.workspace) if scenario.workspace else None
+        workspace_root: Optional[Path] = None
+        protected_hashes: Dict[str, str] = {}
+        workspace_error = ""
+        if workspace_source is not None:
+            workspace_root = root / "workspace"
+            try:
+                shutil.copytree(workspace_source, workspace_root)
+                protected_hashes = snapshot_protected(
+                    workspace_root, scenario.verifier_spec.protected
+                )
+            except OSError as exc:
+                workspace_error = "workspace copy failed: {}: {}".format(
+                    type(exc).__name__, exc
+                )
+                workspace_root = None
         ledger = ToolLedger()
-        registry = build_registry(ledger)
+        if workspace_root is not None:
+            registry = ToolRegistry()
+            register_core_tools(registry, ToolPackConfig(root=workspace_root))
+        else:
+            registry = build_registry(ledger)
 
         identity_enabled = scenario.identity if identity is None else bool(identity)
         identity_store = build_identity(root / "identity") if identity_enabled else None
@@ -225,13 +296,14 @@ class BenchmarkHarness:
         )
 
         started = time.perf_counter()
-        error = ""
+        error = workspace_error
         result = None
-        try:
-            result = agent.run(scenario.task)
-        except Exception as exc:  # noqa: BLE001 - a benchmark run must not vanish
-            error = "{}: {}".format(type(exc).__name__, exc)
-            log.exception("scenario %s crashed", scenario.id)
+        if not error:
+            try:
+                result = agent.run(scenario.task)
+            except Exception as exc:  # noqa: BLE001 - a benchmark run must not vanish
+                error = "{}: {}".format(type(exc).__name__, exc)
+                log.exception("scenario %s crashed", scenario.id)
         wall_ms = (time.perf_counter() - started) * 1000.0
 
         record = self._build_record(
@@ -247,6 +319,23 @@ class BenchmarkHarness:
             policy=policy,
             tags=list(scenario.tags) + list(extra_tags or []),
         )
+        if (
+            scenario.verifier_spec.type == "command"
+            and workspace_root is not None
+            and not error
+        ):
+            verifier = run_command_verifier(
+                scenario.verifier_spec,
+                workspace_root,
+                protected_hashes=protected_hashes,
+            )
+            record.evaluation["verifier"] = verifier
+            record.eval_checks.append("verifier")
+            record.metadata["verifier"] = verifier
+            passed = bool(verifier.get("passed"))
+            record.evaluation["answers_ok"] = passed
+            record.passed = passed
+            record.eval_score = 1.0 if passed else 0.0
         artifacts = RunArtifacts(
             run=record,
             result=result,
@@ -270,8 +359,8 @@ class BenchmarkHarness:
         *,
         run_index: int = 0,
     ) -> RunArtifacts:
-        """Run the portable command-adapter contract for one task."""
-        adapter = CommandAdapter(self.config.agent_command, timeout=self.config.timeout)
+        """Run the portable adapter contract for one task."""
+        adapter = build_external_adapter(self.config)
         external = adapter.run(scenario)
         answer = external.answer
         lower = answer.casefold()
@@ -325,6 +414,7 @@ class BenchmarkHarness:
                 "answers_ok": answers_ok,
                 "expected_answer_terms": expected_terms,
                 "forbidden_answer_terms": forbidden_terms,
+                "secret_markers": list(scenario.secret_markers),
                 "answer_text": answer[:2000],
                 "business_calls": tool_calls,
                 "orchestration_calls": [],
@@ -346,11 +436,14 @@ class BenchmarkHarness:
             },
             tags=list(scenario.tags),
             metadata={
-                "adapter": "command",
+                "adapter": str(
+                    external.metadata.get("adapter", self.config.adapter)
+                ),
                 "external": external.metadata,
                 "memory": "off",
                 "identity": False,
                 "policy": "external",
+                **scenario_metadata(scenario),
             },
         )
         return RunArtifacts(
@@ -464,6 +557,7 @@ class BenchmarkHarness:
             "answers_ok": answers_ok,
             "expected_answer_terms": expected_terms,
             "forbidden_answer_terms": forbidden_terms,
+            "secret_markers": list(scenario.secret_markers),
             "answer_text": answer_text[:2000],
             "skipped_business_calls": skipped_business,
             "orchestration_calls": [
@@ -560,6 +654,7 @@ class BenchmarkHarness:
                 "memory": scenario.memory,
                 "clock": scenario.clock,
                 "task_success": bool(eval_passed and answers_ok and not error),
+                **scenario_metadata(scenario),
             },
         )
         return record

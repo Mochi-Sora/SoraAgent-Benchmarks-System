@@ -133,7 +133,7 @@ def _system_kind(content: str) -> str:
 def segment_request(messages: Sequence[Any], tools: Sequence[Any]) -> Dict[str, Any]:
     """Token attribution and hashes for one provider request."""
 
-    segments = {
+    segments: Dict[str, Any] = {
         "tool_schema_tokens": 0,
         "system_tokens": 0,
         "identity_tokens": 0,
