@@ -7,9 +7,10 @@
 <p align="center"><strong>Measured, not claimed.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/Mochi-Sora/SoraAgent-Benchmarks"><img src="https://img.shields.io/badge/live%20score-86.3%2F100-6f42c1" alt="Live score 86.3/100"></a>
-  <a href="https://github.com/Mochi-Sora/SoraAgent"><img src="https://img.shields.io/badge/benchmarked-0.4.0-1f6feb" alt="Benchmarked SoraAgent 0.4.0"></a>
-  <a href="https://github.com/Mochi-Sora/SoraAgent-Benchmarks/blob/main/SoraAgent-live-scoreboard.md"><img src="https://img.shields.io/badge/edge%20checks-54%2F54-2ea44f" alt="54 of 54 edge checks"></a>
+  <a href="https://github.com/Mochi-Sora/SoraAgent-Benchmarks"><img src="https://img.shields.io/badge/live%20score-86.3%2F100-6f42c1" alt="Published live score 86.3/100"></a>
+  <a href="https://github.com/Mochi-Sora/SoraAgent-Benchmarks-System/releases/tag/v0.12.0"><img src="https://img.shields.io/badge/version-0.12.0-1f6feb" alt="Harness version 0.12.0"></a>
+  <a href="https://github.com/Mochi-Sora/SoraAgent"><img src="https://img.shields.io/badge/live%20result-0.4.0-1f6feb" alt="Published live result measured on SoraAgent 0.4.0"></a>
+  <a href="https://github.com/Mochi-Sora/SoraAgent-Benchmarks/blob/main/SoraAgent-live-scoreboard.md"><img src="https://img.shields.io/badge/conformance-54%2F54-2ea44f" alt="54 of 54 conformance checks"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-2ea44f" alt="MIT license"></a>
 </p>
 
@@ -21,13 +22,15 @@
 </p>
 
 A reproducible benchmark harness for [SoraAgent](https://github.com/Mochi-Sora/SoraAgent),
-with a portable answer-quality suite for other agent harnesses. It runs fourteen
-capability suites plus one deterministic conformance suite, covering what the
-project cares about:
+with a portable answer-quality suite for other agent harnesses. This is **v0.12.0**
+of the harness. It runs fourteen capability suites plus one deterministic
+conformance suite, covering what the project cares about:
 
-The published live results in the companion repository were measured against
-SoraAgent 0.4.0. The harness is validated against SoraAgent 0.5.1 in simulated
-mode; rerun a live pass to refresh the public scoreboard.
+The published live results in the companion repository are still the **SoraAgent
+0.4.0** run produced by the earlier nine-suite harness. The current harness is
+validated against SoraAgent 0.5.1 in simulated reference mode at **95.5/A** with
+**18/18 gates** and **54/54 conformance checks**; rerun a live pass to refresh the
+public scoreboard.
 
 | Family | What the benchmark answers |
 | --- | --- |
@@ -755,12 +758,12 @@ compare raw metrics across SoraAgent versions with the same targets.
   "score_mode": "heuristic",
   "adapter": "sora",
   "summary": {
-    "overall_score": 92.2,
+    "overall_score": 95.5,
     "grade": "A",
     "overall_kind": "capability",
     "capability": {
-      "score": 92.2,
-      "computed_score": 92.2,
+      "score": 95.5,
+      "computed_score": 95.5,
       "measurement": "reference_policy",
       "gated": false,
       "gate_failures": []
