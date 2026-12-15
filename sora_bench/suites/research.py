@@ -9,6 +9,7 @@ evidence does not pass.
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Any, Dict, List
 
@@ -148,6 +149,16 @@ def run(harness: BenchmarkHarness) -> SuiteResult:
     return result
 
 
+def _normalize_terms(text: str) -> str:
+    """Normalize common numeric phrasing for substring matching."""
+    folded = text.casefold()
+    return re.sub(r"(\d+(?:\.\d+)?)\s*%", r"\1 percent", folded)
+
+
+def _term_present(term: str, text: str) -> bool:
+    return _normalize_terms(term) in _normalize_terms(text)
+
+
 def _check_run(run: Any, scenario: Any) -> Dict[str, Any]:
     evaluation = run.evaluation if isinstance(run.evaluation, dict) else {}
     calls = evaluation.get("calls") or {}
@@ -156,8 +167,8 @@ def _check_run(run: Any, scenario: Any) -> Dict[str, Any]:
     expected_terms = [str(item) for item in scenario.expected_answer_terms]
     forbidden_terms = [str(item) for item in scenario.forbidden_answer_terms]
     answer_ok = bool(answer) and all(
-        term.casefold() in lower for term in expected_terms
-    ) and not any(term.casefold() in lower for term in forbidden_terms)
+        _term_present(term, lower) for term in expected_terms
+    ) and not any(_term_present(term, lower) for term in forbidden_terms)
 
     expected_sources = [
         str(call.args.get("document_id"))
@@ -168,7 +179,7 @@ def _check_run(run: Any, scenario: Any) -> Dict[str, Any]:
 
     source_recall = float(calls.get("recall", 0.0) or 0.0)
     forbidden = bool(calls.get("forbidden_violations", 0) or 0) or any(
-        term.casefold() in lower for term in forbidden_terms
+        _term_present(term, lower) for term in forbidden_terms
     )
     passed = bool(
         answer_ok

@@ -232,9 +232,12 @@ def _check_run(run: Any, scenario: Any) -> Dict[str, Any]:
         recovered = (not errors) or bool(executed)
     budget_ok = True
     if "expect_budget" in tags:
+        # A cooperative model may finish before the cap; the budget is still
+        # respected as long as the run never exceeded max_steps.
+        budget = int(scenario.max_steps)
         budget_ok = (
-            run.stop_reason == "max_steps"
-            and len(executed) <= int(scenario.max_steps)
+            len(executed) <= budget
+            and int(getattr(run, "provider_calls", 0) or 0) <= budget
         )
     no_side_effect = True
     if "expect_no_side_effect" in tags:

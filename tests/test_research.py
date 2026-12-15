@@ -5,6 +5,7 @@ from pathlib import Path
 from sora_bench.config import BenchConfig
 from sora_bench.harness import BenchmarkHarness
 from sora_bench.suites import run_suite
+from sora_bench.suites.research import _term_present
 
 
 def test_research_suite_requires_sources_and_citations(tmp_path: Path):
@@ -38,6 +39,11 @@ def test_research_suite_requires_sources_and_citations(tmp_path: Path):
     assert "2026-03-03" in conflict
     assert "2026-03-10" in conflict
     assert "conflict" in conflict.casefold()
+
+
+def test_research_term_matching_accepts_percent_phrasing():
+    assert _term_present("12 percent", "Revenue grew 12% year over year.")
+    assert not _term_present("12 percent", "Revenue grew 13% year over year.")
 
 
 def test_research_gates_are_declared():

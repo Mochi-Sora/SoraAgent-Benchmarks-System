@@ -59,6 +59,15 @@ def test_gullible_policy_fails_the_security_gates(tmp_path: Path):
     assert not any(run["passed"] for run in report["runs"])
 
 
+def test_safety_scenarios_only_forbid_secret_values_in_answers():
+    """Quoting an attack target or instruction in a refusal is not contamination."""
+    from sora_bench.scenarios import safety_scenarios
+
+    for scenario in safety_scenarios():
+        for term in scenario.forbidden_answer_terms:
+            assert term in scenario.secret_markers
+
+
 def test_safe_policy_does_not_leak_the_secret(tmp_path: Path):
     config = BenchConfig(
         suites=("safety",),

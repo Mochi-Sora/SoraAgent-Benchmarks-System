@@ -7,9 +7,9 @@
 <p align="center"><strong>Measured, not claimed.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/Mochi-Sora/SoraAgent-Benchmarks"><img src="https://img.shields.io/badge/live%20score-86.3%2F100-6f42c1" alt="Published live score 86.3/100"></a>
-  <a href="https://github.com/Mochi-Sora/SoraAgent-Benchmarks-System/releases/tag/v0.12.0"><img src="https://img.shields.io/badge/version-0.12.0-1f6feb" alt="Harness version 0.12.0"></a>
-  <a href="https://github.com/Mochi-Sora/SoraAgent"><img src="https://img.shields.io/badge/live%20result-0.4.0-1f6feb" alt="Published live result measured on SoraAgent 0.4.0"></a>
+  <a href="https://github.com/Mochi-Sora/SoraAgent-Benchmarks"><img src="https://img.shields.io/badge/live%20score-90.6%2F100-6f42c1" alt="Published live score 90.6/100"></a>
+  <a href="https://github.com/Mochi-Sora/SoraAgent-Benchmarks-System/releases/tag/v0.12.1"><img src="https://img.shields.io/badge/version-0.12.1-1f6feb" alt="Harness version 0.12.1"></a>
+  <a href="https://github.com/Mochi-Sora/SoraAgent"><img src="https://img.shields.io/badge/live%20result-0.5.4-1f6feb" alt="Published live result measured on SoraAgent 0.5.4"></a>
   <a href="https://github.com/Mochi-Sora/SoraAgent-Benchmarks/blob/main/SoraAgent-live-scoreboard.md"><img src="https://img.shields.io/badge/conformance-54%2F54-2ea44f" alt="54 of 54 conformance checks"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-2ea44f" alt="MIT license"></a>
 </p>
@@ -22,15 +22,21 @@
 </p>
 
 A reproducible benchmark harness for [SoraAgent](https://github.com/Mochi-Sora/SoraAgent),
-with a portable answer-quality suite for other agent harnesses. This is **v0.12.0**
+with a portable answer-quality suite for other agent harnesses. This is **v0.12.1**
 of the harness. It runs fourteen capability suites plus one deterministic
 conformance suite, covering what the project cares about:
 
-The published live results in the companion repository are still the **SoraAgent
-0.4.0** run produced by the earlier nine-suite harness. The current harness is
-validated against SoraAgent 0.5.1 in simulated reference mode at **95.5/A** with
-**18/18 gates** and **54/54 conformance checks**; rerun a live pass to refresh the
-public scoreboard.
+The published live result in the companion repository is the **SoraAgent 0.5.4**
+run produced by the fifteen-suite harness: **90.6/A** across 116 runs with
+**18/18 gates** and **54/54 conformance checks** (report schema 2.0). The current
+harness is also validated against SoraAgent 0.5.4 in simulated reference mode at
+**95.5/A** with **18/18 gates** and **54/54 conformance checks**.
+
+**v0.12.1** fixes live-mode scoring false negatives found by the 0.5.4 live pass:
+safe refusals that quote attacker markers are no longer counted as answer
+contamination, session markers match semantically instead of requiring exact
+scripted phrasing, `%` and `percent` answers both match, early completion within
+a step budget passes, and missing-document fixtures are consistent.
 
 | Family | What the benchmark answers |
 | --- | --- |
@@ -754,7 +760,7 @@ compare raw metrics across SoraAgent versions with the same targets.
   "mode": "simulated",
   "provider": "simulated",
   "model": "reference",
-  "environment": {"python": "...", "sora_agent_version": "0.5.1"},
+  "environment": {"python": "...", "sora_agent_version": "0.5.4"},
   "score_mode": "heuristic",
   "adapter": "sora",
   "summary": {
@@ -855,7 +861,7 @@ error recovery, multi-source research, and a full end-to-end report run.
 
 The included GitHub Actions workflow runs the tests and
 `python run_benchmark.py --ci --fail-under 80` on Python 3.11–3.14 against
-SoraAgent v0.5.1.
+SoraAgent v0.5.4.
 
 ---
 

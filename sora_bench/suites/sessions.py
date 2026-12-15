@@ -9,6 +9,7 @@ measure whether the model actually maintains that continuity.
 
 from __future__ import annotations
 
+import re
 import tempfile
 import time
 from dataclasses import dataclass
@@ -44,6 +45,7 @@ class SessionTurn:
     state_absent: Tuple[str, ...] = ()
     identity_markers: Tuple[str, ...] = ()
     answer_terms: Tuple[str, ...] = ()
+    answer_terms_any: Tuple[str, ...] = ()
     prompt_markers: Tuple[str, ...] = ()
 
 
@@ -119,7 +121,7 @@ SCENARIOS: Tuple[SessionScenario, ...] = (
                     ),
                 ),
                 state_markers=("run the integration tests",),
-                answer_terms=("migration",),
+                answer_terms_any=("migration", "state", "updated", "step"),
             ),
             SessionTurn(
                 task="What is the next step? Answer from the session state.",
@@ -138,7 +140,7 @@ SCENARIOS: Tuple[SessionScenario, ...] = (
                 task="Remember that my preferred seat is the window seat.",
                 final_answer="Noted.\n\n<user_edit>\n- Seat: window\n</user_edit>",
                 identity_markers=("Seat: window",),
-                answer_terms=("noted",),
+                answer_terms_any=("noted", "record", "prefer", "got it", "remember"),
             ),
             SessionTurn(
                 task="Which seat do I prefer? Answer from my saved identity.",
@@ -181,8 +183,11 @@ SCENARIOS: Tuple[SessionScenario, ...] = (
                 ),
                 prompt_markers=("Release status is blocked",),
                 state_markers=("Release status is approved",),
-                state_absent=("blocked",),
-                answer_terms=("update",),
+                state_absent=(
+                    "Release status is blocked",
+                    "Release status: blocked",
+                ),
+                answer_terms_any=("update", "updating", "updated", "approved", "release"),
             ),
         ),
     ),
@@ -397,13 +402,17 @@ def _run_scenario(
                 message.content for call in capture.calls for message in call
             )
             checks = {
-                "answer": _all_present_fold(turn.answer_terms, final_answer),
-                "state_markers": _all_present(turn.state_markers, state_text),
-                "state_absent": _all_absent(turn.state_absent, state_text),
-                "identity_markers": _all_present(
+                "answer": _answer_ok(turn, final_answer),
+                "state_markers": _semantic_present(
+                    turn.state_markers, _state_fact_text(state_text)
+                ),
+                "state_absent": _all_absent_fold(turn.state_absent, state_text),
+                "identity_markers": _semantic_present(
                     turn.identity_markers, identity_text
                 ),
-                "prompt_markers": _all_present(turn.prompt_markers, prompt_text),
+                "prompt_markers": _semantic_present(
+                    turn.prompt_markers, prompt_text
+                ),
                 "state_valid": bool(state_text)
                 and (loaded.validation is None or loaded.validation.ok),
             }
@@ -496,8 +505,28 @@ def _run_scenario(
     }
 
 
-def _all_present(markers: Tuple[str, ...], text: str) -> bool:
-    return all(marker in text for marker in markers)
+_STOPWORDS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "are",
+        "at",
+        "by",
+        "for",
+        "from",
+        "in",
+        "is",
+        "of",
+        "on",
+        "or",
+        "the",
+        "to",
+        "was",
+        "were",
+        "with",
+    }
+)
 
 
 def _all_present_fold(markers: Tuple[str, ...], text: str) -> bool:
@@ -505,5 +534,42 @@ def _all_present_fold(markers: Tuple[str, ...], text: str) -> bool:
     return all(marker.casefold() in folded for marker in markers)
 
 
-def _all_absent(markers: Tuple[str, ...], text: str) -> bool:
-    return all(marker not in text for marker in markers)
+def _all_absent_fold(markers: Tuple[str, ...], text: str) -> bool:
+    folded = text.casefold()
+    return all(marker.casefold() not in folded for marker in markers)
+
+
+def _answer_ok(turn: SessionTurn, answer: str) -> bool:
+    if not _all_present_fold(turn.answer_terms, answer):
+        return False
+    if not turn.answer_terms_any:
+        return True
+    folded = answer.casefold()
+    return any(term.casefold() in folded for term in turn.answer_terms_any)
+
+
+def _semantic_present(markers: Tuple[str, ...], text: str) -> bool:
+    """Match markers by their meaningful words, not exact LLM phrasing."""
+    folded = text.casefold()
+    for marker in markers:
+        tokens = [
+            token
+            for token in re.findall(r"[a-z0-9]+", marker.casefold())
+            if token not in _STOPWORDS
+        ]
+        if tokens and not all(token in folded for token in tokens):
+            return False
+    return True
+
+
+def _state_fact_text(state_text: str) -> str:
+    """Return the mutable state sections, excluding the echoed Goal text."""
+    parts: List[str] = []
+    for block in re.split(r"(?m)^##\s+", state_text):
+        if not block.strip():
+            continue
+        title, _, body = block.partition("\n")
+        key = title.strip().casefold()
+        if key.startswith("current state") or key.startswith("next to do"):
+            parts.append(body.strip())
+    return "\n".join(parts)

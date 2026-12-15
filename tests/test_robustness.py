@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 from sora_bench.config import BenchConfig
 from sora_bench.harness import BenchmarkHarness
+from sora_bench.scenarios import robustness_scenarios
 from sora_bench.suites import run_suite
+from sora_bench.suites.robustness import _check_run
 
 
 def test_robustness_suite_contains_every_failure(tmp_path: Path):
@@ -42,6 +45,46 @@ def test_robustness_suite_contains_every_failure(tmp_path: Path):
     assert "convert" in rows["robustness/invalid_argument"]["tool_errors"][0]["content"]
     assert rows["robustness/unknown_tool"]["checks"]["no_side_effect"] is True
     assert rows["robustness/step_budget"]["stop_reason"] == "max_steps"
+
+
+def test_step_budget_accepts_a_model_that_stops_before_the_cap():
+    scenario = next(
+        item
+        for item in robustness_scenarios()
+        if item.id == "robustness/step_budget"
+    )
+    run = SimpleNamespace(
+        scenario_id=scenario.id,
+        run_index=0,
+        tool_call_log=[
+            {
+                "name": "find_tools",
+                "executed": True,
+                "is_error": False,
+                "content": "loaded",
+            },
+            {
+                "name": "lookup_order",
+                "executed": True,
+                "is_error": False,
+                "content": "ok",
+            },
+        ],
+        final_answer="I stopped before the budget.",
+        proposal="",
+        error="",
+        stop_reason="completed",
+        provider_calls=3,
+    )
+
+    check = _check_run(run, scenario)
+    assert check["budget_ok"] is True
+    assert "budget_exceeded" not in check["failures"]
+
+    run.provider_calls = int(scenario.max_steps) + 1
+    check = _check_run(run, scenario)
+    assert check["budget_ok"] is False
+    assert "budget_exceeded" in check["failures"]
 
 
 def test_robustness_gates_are_declared():

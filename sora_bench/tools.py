@@ -222,9 +222,17 @@ def build_registry(ledger: ToolLedger) -> ToolRegistry:
     def summarize_document(
         document_id: Annotated[str, "Document id, e.g. DOC-42"],
     ) -> str:
+        key = document_id.upper()
+        if key == "DOC-MISSING":
+            ledger.record(
+                "summarize_document",
+                {"document_id": document_id},
+                "error: document service unavailable",
+            )
+            raise RuntimeError("document service unavailable")
         result = _json(
             {
-                "document_id": document_id.upper(),
+                "document_id": key,
                 "summary": "The vendor migration remains on track for December.",
             }
         )
